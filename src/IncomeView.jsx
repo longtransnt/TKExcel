@@ -195,32 +195,7 @@ const IncomeView = () => {
         </Col>
       </Row>
       <Row name="R2">
-        <Col className="pr-1" md="4">
-          <label htmlFor="reviewedFile">
-            Tiếp tục: Nhập lại File đã xuất (xlsx)
-          </label>
-          <input
-            type="file"
-            id="reviewedFile"
-            className="custom-file-input"
-            onChange={handleReviewedImport}
-            accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-          />
-        </Col>
-        <Col md="7">
-          {importMessage && (
-            <div
-              className={`alert alert-${importMessage.type} mb-0 mt-4`}
-              role="alert"
-            >
-              {importMessage.text}
-            </div>
-          )}
-        </Col>
-      </Row>
-      <br />
-      <Row name="R3">
-        <Col className="pr-1" md="4">
+        <Col className="pr-1" md="3">
           <div className="input-group">
             <div className="custom-file">
               <label htmlFor="file">Import: File sao kê (xlsx)</label>
@@ -236,6 +211,34 @@ const IncomeView = () => {
             </div>
           </div>
         </Col>
+
+        <Col className="pr-1" md="2" />
+        <Col md="7">
+          {importMessage && (
+            <div
+              className={`alert alert-${importMessage.type} mb-0 mt-4`}
+              role="alert"
+            >
+              {importMessage.text}
+            </div>
+          )}
+        </Col>
+      </Row>
+      <br />
+      <Row name="R3">
+        <Col className="pr-1" md="3">
+          <label htmlFor="reviewedFile">
+            Tiếp tục: Nhập lại File đã xuất (xlsx)
+          </label>
+          <input
+            type="file"
+            id="reviewedFile"
+            className="custom-file-input"
+            onChange={handleReviewedImport}
+            accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+          />
+        </Col>
+        <Col className="pr-1" md="1" />
         <Col className="pr-1" md="2">
           <br />
           <div>Tổng tiền gửi vào:</div>
@@ -250,7 +253,7 @@ const IncomeView = () => {
             {formatMoney(numericTotal)}
           </span>
         </Col>
-        <Col className="pr-1" md="3">
+        <Col className="pr-1" md="2">
           <br />
           <div>Tổng tiền rút ra:</div>
           <span style={{ color: "red", fontWeight: "bold" }}>
@@ -258,7 +261,8 @@ const IncomeView = () => {
           </span>
         </Col>
 
-        <Col className="pr-1" md="1">
+        <Col className="pr-1" md="2">
+          <br />
           <button
             onClick={handleImport}
             className="btn btn-primary float-right mt-3"
