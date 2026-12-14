@@ -2,10 +2,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { BANKS } from "../src/banks.js";
 import {
+  bankFromTransactions,
   filterTransactions,
   keyFromFilterDate,
   keyFromInputDate,
   parseStatement,
+  restoreTransactions,
   summarize,
 } from "../src/transactions.js";
 
@@ -46,13 +48,24 @@ test("TCB: reads date, content and both amount columns", () => {
 test("ACB: dots are thousands separators; blank cells count as empty", () => {
   const rows = [
     ...header("ACB"),
-    [1, "14/12/2026 08:00", "", "ND IN", "", "1.250.000"],
-    [2, "14/12/2026 08:05", "", "ND OUT", "300.000", undefined],
+    ["14/12/2026", "14/12/2026 08:00", "5568", "ND IN", "", "1.250.000"],
+    ["14/12/2026", "14/12/2026 08:05", "5569", "ND OUT", "300.000", undefined],
   ];
   const [income, expense] = parseStatement(rows, "ACB", range);
   assert.equal(income.real_value, 1250000);
   assert.equal(expense.real_value, -300000);
-  assert.equal(income.id, 1);
+  assert.equal(income.id, "5568");
+});
+
+test("numeric amount cells are used as they are (decimals are not 'thousands')", () => {
+  const rows = [
+    ...header("ACB"),
+    ["14/12/2026", "14/12/2026 08:00", "1", "IN", undefined, 13022.8],
+    ["14/12/2026", "14/12/2026 08:05", "2", "OUT", 15013.1, ""],
+  ];
+  const [income, expense] = parseStatement(rows, "ACB", range);
+  assert.equal(income.real_value, 13022.8);
+  assert.equal(expense.real_value, -15013.1);
 });
 
 test("VTB: single-cell rows are skipped and the name column is optional", () => {
@@ -129,4 +142,99 @@ test("summarize: numeric total only counts income and honours overrides", () => 
     numericTotal: 900,
   });
   assert.deepEqual(summarize([]), { add: 0, expense: 0, numericTotal: 0 });
+});
+
+// ---- import of an exported (reviewed) file ----
+
+const statementRows = () => [
+  ...header("ACB"),
+  ["14/12/2026", "14/12/2026 08:00", "5568", "ND IN", "", 394000],
+  ["14/12/2026", "14/12/2026 08:05", "5569", "ND OUT", 200000, ""],
+  ["14/12/2026", "14/12/2026 08:09", "5570", "ND PART", "", 578000],
+];
+
+// What sheet_to_json gives back for an exported sheet: empty cells are
+// missing keys (worst case) and numbers stay numbers.
+const throughSpreadsheet = (transactions) =>
+  JSON.parse(JSON.stringify(transactions)).map((row) =>
+    Object.fromEntries(Object.entries(row).filter(([, value]) => value !== "")),
+  );
+
+test("restore: category and override survive export -> import", () => {
+  const reviewed = parseStatement(statementRows(), "ACB", range).map((t, i) => {
+    if (i === 0) return { ...t, category: "Whole" };
+    if (i === 2) {
+      return {
+        ...t,
+        category: "Partial",
+        numeric_value_override: "250000",
+        numeric_value: 250000,
+      };
+    }
+    return t;
+  });
+
+  const { transactions, skipped, error } = restoreTransactions(
+    throughSpreadsheet(reviewed),
+  );
+  assert.equal(error, null);
+  assert.equal(skipped, 0);
+  assert.deepEqual(transactions, reviewed);
+  assert.deepEqual(summarize(transactions), summarize(reviewed));
+});
+
+test("restore: override typed as a number in the sheet is kept as text", () => {
+  const [row] = parseStatement(statementRows(), "ACB", range);
+  const { transactions } = restoreTransactions([
+    { ...row, category: "Partial", numeric_value_override: 150000.5 },
+  ]);
+  assert.equal(transactions[0].numeric_value_override, "150000.5");
+  assert.equal(transactions[0].numeric_value, 150000.5);
+});
+
+test("restore: bad category and bad override are ignored", () => {
+  const [row] = parseStatement(statementRows(), "ACB", range);
+  const { transactions } = restoreTransactions([
+    { ...row, category: "whatever", numeric_value_override: "abc" },
+  ]);
+  assert.equal(transactions[0].category, "");
+  assert.equal(transactions[0].numeric_value_override, "");
+  assert.equal(transactions[0].numeric_value, transactions[0].numeric_value_default);
+});
+
+test("restore: rows without an amount are skipped and counted", () => {
+  const [row] = parseStatement(statementRows(), "ACB", range);
+  const { transactions, skipped } = restoreTransactions([
+    row,
+    { ...row, rowId: "ACB-9", real_value: "n/a" },
+    { ...row, rowId: "ACB-10", real_value: undefined },
+  ]);
+  assert.equal(transactions.length, 1);
+  assert.equal(skipped, 2);
+});
+
+test("restore: duplicate or missing row ids are made unique", () => {
+  const [row] = parseStatement(statementRows(), "ACB", range);
+  const { transactions } = restoreTransactions([
+    row,
+    row,
+    { ...row, rowId: undefined },
+  ]);
+  assert.equal(new Set(transactions.map((t) => t.rowId)).size, 3);
+});
+
+test("restore: a raw bank statement or empty file is rejected", () => {
+  assert.equal(restoreTransactions([]).error, "empty");
+  assert.equal(restoreTransactions(undefined).error, "empty");
+  assert.equal(
+    restoreTransactions([{ "Ngày giao dịch": "02/11/2026", "Số tiền": 1 }]).error,
+    "format",
+  );
+});
+
+test("bank is inferred from the row ids", () => {
+  const parsed = parseStatement(statementRows(), "ACB", range);
+  assert.equal(bankFromTransactions(parsed), "ACB");
+  assert.equal(bankFromTransactions([{ rowId: "XYZ-1" }]), "");
+  assert.equal(bankFromTransactions([]), "");
 });

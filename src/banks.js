@@ -22,7 +22,12 @@ const toFilterDate = (datePart) => {
 // Credit (money in) is positive. When the credit cell is empty the amount is
 // read from the debit column and made negative.
 const readAmount = (row, { credit, debit, thousands }) => {
-  const parse = (cell) => parseFloat(text(cell).replaceAll(thousands, ""));
+  // Numeric cells are used as they are; stripping "." from 13022.8 would
+  // turn it into 130228. Only text cells carry thousands separators.
+  const parse = (cell) =>
+    typeof cell === "number"
+      ? cell
+      : parseFloat(text(cell).replaceAll(thousands, ""));
   return text(row[credit]) === "" ? -1 * parse(row[debit]) : parse(row[credit]);
 };
 
@@ -67,7 +72,7 @@ const parseAcb = (row) => {
   // ACB uses "." as the thousands separator.
   const real = readAmount(row, { credit: 5, debit: 4, thousands: "." });
   return build({
-    id: row[0],
+    id: row[2], // "Số GD" (column 0 is the effective date)
     date: datePart,
     filterDate: toFilterDate(datePart),
     content: row[3],

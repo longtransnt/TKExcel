@@ -21,6 +21,18 @@ docker build -t tkexcel .
 docker run --rm -p 8080:80 tkexcel   # http://localhost:8080
 ```
 
+## Reviewing in several sessions
+
+1. Import a bank statement, pick the date range, mark transactions (Whole /
+   Partial, optional amount) and press the download button.
+2. Later, use **"Tiếp tục kiểm: nhập lại file đã xuất"** and choose that
+   exported file. The list, categories and amount overrides come back and the
+   bank is selected automatically. This replaces the current list.
+
+Only the rows that were visible (after the keyword and type filters) are
+written by the export, so clear the filters before exporting if you want all
+rows in the file.
+
 ## Layout
 
 - `src/banks.js`: one entry per bank (label, header rows to skip, row parser).
