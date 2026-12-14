@@ -1,70 +1,33 @@
 import * as XLSX from "xlsx";
 
-function FilteredList(props) {
-  let add = 0;
-  let exp = 0;
+const pad = (n) => String(n).padStart(2, "0");
 
-  const typeFilteredData = props.data.filter((el) => {
-    if (props.type === "") return true;
-    if (props.type === "Add") return el.real_value >= 0;
-    return el.real_value < 0;
-  });
+// 2026-12-14_1543: safe in file names (the vi-VN locale string contains / and :).
+const fileTimestamp = (now = new Date()) =>
+  `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}_${pad(
+    now.getHours(),
+  )}${pad(now.getMinutes())}`;
 
-  const copyContent = async (content) => {
-    try {
-      await navigator.clipboard.writeText(content || "");
-    } catch (error) {
-      console.error("Failed to copy content:", error);
-      alert("Unable to copy content. Please check browser permissions.");
-    }
-  };
+const copyContent = async (content) => {
+  try {
+    await navigator.clipboard.writeText(content || "");
+  } catch (error) {
+    console.error("Failed to copy content:", error);
+    alert("Unable to copy content. Please check browser permissions.");
+  }
+};
 
-  const extractID = (content) => {
-    const match = content?.match(/\bN\d{11}\b/);
-    return match ? match[0] : "";
-  };
-  const contentFilteredData = typeFilteredData.filter((el) => {
-    const content = (el.content || "").toLowerCase();
-    const inputKeyword = props.input.toLowerCase();
-    const ignoredKeyword = props.ignored.toLowerCase();
+const extractID = (content) => {
+  const match = content?.match(/\bN\d{11}\b/);
+  return match ? match[0] : "";
+};
 
-    if (inputKeyword === "" && ignoredKeyword === "") return true;
-    if (inputKeyword === "") return !content.includes(ignoredKeyword);
-    if (ignoredKeyword === "") return content.includes(inputKeyword);
-    return content.includes(inputKeyword) && !content.includes(ignoredKeyword);
-  });
-
-  let totalNumericValue = 0;
-
-  contentFilteredData.forEach((transaction) => {
-    if (transaction.real_value > 0) {
-      add += transaction.real_value;
-
-      // Only calculate Numeric Value for income transactions
-      totalNumericValue += Number(transaction.numeric_value) || 0;
-    } else {
-      exp += transaction.real_value;
-    }
-  });
-
-  props.updateNumericTotal(totalNumericValue);
-
-  // Totals remain based on the original bank transaction amounts.
-  props.updateExpense(exp);
-  props.updateAdd(add);
-
+function FilteredList({ rows, bankTemp, updateTransaction }) {
   const exportData = () => {
-    const now = new Date();
-    const timestamp = now.toLocaleString("vi-VN");
-    const exportRows = contentFilteredData.map((transaction) => ({
-      ...transaction,
-      // Export the effective numeric value (override if entered, otherwise default).
-      numeric_value: transaction.numeric_value,
-    }));
-    const worksheet = XLSX.utils.json_to_sheet(exportRows);
+    const worksheet = XLSX.utils.json_to_sheet(rows);
     const workbook = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(workbook, worksheet, "GHTK");
-    XLSX.writeFile(workbook, props.bankTemp + "_" + timestamp + ".xlsx");
+    XLSX.writeFile(workbook, `${bankTemp}_${fileTimestamp()}.xlsx`);
   };
 
   return (
@@ -85,8 +48,8 @@ function FilteredList(props) {
         </tr>
       </thead>
       <tbody>
-        {contentFilteredData.length ? (
-          contentFilteredData.map((transaction, index) => (
+        {rows.length ? (
+          rows.map((transaction, index) => (
             <tr key={transaction.rowId || index}>
               <th scope="row">{index + 1}</th>
               <td>{transaction.date}</td>
@@ -114,7 +77,7 @@ function FilteredList(props) {
                   value={transaction.category || ""}
                   disabled={transaction.real_value <= 0}
                   onChange={(e) =>
-                    props.updateTransaction(
+                    updateTransaction(
                       transaction.rowId,
                       "category",
                       e.target.value,
@@ -138,7 +101,7 @@ function FilteredList(props) {
                     transaction.category === "Whole"
                   }
                   onChange={(e) =>
-                    props.updateTransaction(
+                    updateTransaction(
                       transaction.rowId,
                       "numeric_value_override",
                       e.target.value,

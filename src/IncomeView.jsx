@@ -1,7 +1,15 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { read, utils } from "xlsx";
 import { Form, Container, Row, Col } from "react-bootstrap";
 import FilteredList from "./FilteredList";
+import { BANKS } from "./banks.js";
+import {
+  filterTransactions,
+  parseStatement,
+  summarize,
+} from "./transactions.js";
+
+const formatMoney = (num) => `${Number(num).toLocaleString("vi-VN")} đ`;
 
 const IncomeView = () => {
   const [data, setData] = useState([]);
@@ -9,155 +17,42 @@ const IncomeView = () => {
   const [date2, setDate2] = useState("");
   const [searchTxt, setSearchTxt] = useState("");
   const [ignoreTxt, setIgnoreTxt] = useState("");
-  const [add, setAdd] = useState(0);
-  const [expense, setExpense] = useState(0);
   const [bankTemp, setBankFormat] = useState("");
   const [transacType, setTransacType] = useState("");
   const [currentFile, setCurrentFile] = useState(null);
-  const [numericTotal, setNumericTotal] = useState(0);
 
-  const formatValue = (num) => Number(num).toLocaleString("en-US");
-
-  const bankParsers = {
-    VCB: (transaction) => {
-      if (!+transaction[1]) return null;
-      const rawDate = transaction[2].split("\n")[0];
-      const parts = rawDate.split("/");
-      const dateForFilter = `${parts[1]}/${parts[0]}/${parts[2]}`;
-      let value = transaction[4];
-      let real = parseFloat(value.replace(/,/g, ""));
-      if (value === "") {
-        value = transaction[3];
-        real = -1 * parseFloat(value.replace(/,/g, ""));
-      }
-      return {
-        id: transaction[1],
-        dateForFilter,
-        value: formatValue(real),
-        date: rawDate,
-        content: transaction[6],
-        real_value: real,
-        numeric_value: real,
-      };
-    },
-    TCB: (transaction) => {
-      const datePart = transaction[0].split(" ")[0];
-      const parts = datePart.split("/");
-      const dateForFilter = `${parts[1]}/${parts[0]}/${parts[2]}`;
-      let value = transaction[4] + "";
-      let real = parseFloat(value.replaceAll(",", ""));
-      if (value === "") {
-        value = transaction[3] + "";
-        real = -1 * parseFloat(value.replaceAll(",", ""));
-      }
-      return {
-        id: transaction[2],
-        dateForFilter,
-        value: formatValue(real),
-        date: datePart.replaceAll("-", "/"),
-        content: transaction[1],
-        real_value: real,
-        numeric_value: real,
-      };
-    },
-    ACB: (transaction) => {
-      const datePart = transaction[1].split(" ")[0];
-      const parts = datePart.split("/");
-      const dateForFilter = `${parts[1]}/${parts[0]}/${parts[2]}`;
-      let value = transaction[5] + "";
-      let real = parseFloat(value.replaceAll(".", ""));
-      if (value === "") {
-        value = transaction[4] + "";
-        real = -1 * parseFloat(value.replaceAll(".", ""));
-      }
-      return {
-        id: transaction[0].index,
-        dateForFilter,
-        value: formatValue(real),
-        date: `${parts[0]}/${parts[1]}/${parts[2]}`,
-        content: transaction[3],
-        real_value: real,
-        numeric_value: real,
-      };
-    },
-    VTB: (transaction) => {
-      if (transaction.length == 1) return null;
-      const datePart = transaction[1].split(" ")[0];
-      const parts = datePart.split("/");
-      const dateForFilter = `${parts[1]}/${parts[0]}/${parts[2]}`;
-      let value = transaction[3] + "";
-      let real = parseFloat(value.replaceAll(",", ""));
-      if (value === "0") {
-        value = transaction[3] + "";
-        real = -1 * parseFloat(value.replaceAll(".", ""));
-      }
-      return {
-        id: transaction[0].index,
-        dateForFilter,
-        value: formatValue(real),
-        date: `${parts[0]}/${parts[1]}/${parts[2]}`,
-        content: transaction[2],
-        real_value: real,
-        numeric_value: real,
-        name: transaction[8] !== undefined ? transaction[8] : "",
-      };
-    },
-  };
-
-  const formatTransaction = (transactions) => {
-    let expenseList = [];
-    let income = 0;
-    let expense = 0;
-
-    const timestamp_start = new Date(date1).getTime();
-    if (date2 === "") setDate2(date1);
-    const timestamp_end = new Date(date2 || date1).getTime();
-
-    const parser = bankParsers[bankTemp];
-    if (!parser) return;
-
-    transactions.forEach((transaction, rowIndex) => {
-      const result = parser(transaction);
-      if (!result) return;
-
-      const timestamp = new Date(result.dateForFilter).getTime() + 7 * 3600000;
-      if (timestamp_start <= timestamp && timestamp <= timestamp_end) {
-        // Keep a stable row key and separate the optional override from the default.
-        result.rowId = `${bankTemp}-${rowIndex}`;
-        result.category = "";
-        result.numeric_value_default = result.numeric_value;
-        result.numeric_value_override = "";
-        expenseList.push(result);
-
-        if (result.real_value > 0) {
-          income += result.real_value;
-        } else {
-          expense += result.real_value;
-        }
-      }
-    });
-
-    setData(expenseList);
-    setAdd(income);
-    setExpense(expense);
-  };
+  // Totals are derived from what is on screen; nothing else stores them.
+  const visibleData = useMemo(
+    () =>
+      filterTransactions(data, {
+        type: transacType,
+        input: searchTxt,
+        ignored: ignoreTxt,
+      }),
+    [data, transacType, searchTxt, ignoreTxt],
+  );
+  const { add, expense, numericTotal } = useMemo(
+    () => summarize(visibleData),
+    [visibleData],
+  );
 
   const handleImport = () => {
-    if (currentFile?.length) {
-      const file = currentFile[0];
-      const reader = new FileReader();
-      reader.onload = (event) => {
-        const wb = read(event.target.result);
-        const sheets = wb.SheetNames;
-        if (sheets.length) {
-          const rows = utils.sheet_to_json(wb.Sheets[sheets[0]], { header: 1 });
-          const skipRows = { VCB: 12, TCB: 8, ACB: 8, VTB: 6 };
-          if (skipRows[bankTemp]) rows.splice(0, skipRows[bankTemp]);
-          formatTransaction(rows);
-        }
-      };
-      reader.readAsArrayBuffer(file);
-    }
+    if (!currentFile?.length || !BANKS[bankTemp]) return;
+
+    if (date2 === "") setDate2(date1);
+
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      const workbook = read(event.target.result);
+      if (!workbook.SheetNames.length) return;
+      const rows = utils.sheet_to_json(workbook.Sheets[workbook.SheetNames[0]], {
+        header: 1,
+      });
+      setData(
+        parseStatement(rows, bankTemp, { startDate: date1, endDate: date2 }),
+      );
+    };
+    reader.readAsArrayBuffer(currentFile[0]);
   };
 
   const handleFileChange = (e) => setCurrentFile(e.target.files);
@@ -186,9 +81,6 @@ const IncomeView = () => {
     );
   };
 
-  const updateAdd = (newAdd) => setAdd(newAdd);
-  const updateExpense = (newExp) => setExpense(newExp);
-
   return (
     <Container fluid>
       <Row>
@@ -200,10 +92,11 @@ const IncomeView = () => {
             onChange={(e) => setBankFormat(e.target.value)}
           >
             <option value=""></option>
-            <option value="ACB">ACB</option>
-            <option value="VTB">VietinBank</option>
-            <option value="VCB">VietcomBank</option>
-            <option value="TCB">TechcomBank</option>
+            {Object.entries(BANKS).map(([key, bank]) => (
+              <option key={key} value={key}>
+                {bank.label}
+              </option>
+            ))}
           </Form.Control>
         </Col>
         <Col className="pr-1" md="3">
@@ -257,7 +150,7 @@ const IncomeView = () => {
             <label>Tìm theo từ khoá</label>
             <Form.Control
               type="text"
-              onChange={(e) => setSearchTxt(e.target.value.toLowerCase())}
+              onChange={(e) => setSearchTxt(e.target.value)}
               value={searchTxt}
             />
           </Col>
@@ -265,7 +158,7 @@ const IncomeView = () => {
             <label>Bỏ qua từ khoá</label>
             <Form.Control
               type="text"
-              onChange={(e) => setIgnoreTxt(e.target.value.toLowerCase())}
+              onChange={(e) => setIgnoreTxt(e.target.value)}
               value={ignoreTxt}
             />
           </Col>
@@ -277,19 +170,19 @@ const IncomeView = () => {
         <Col className="pr-1" md="2">
           <div>Tổng tiền gửi vào:</div>
           <span style={{ color: "green", fontWeight: "bold" }}>
-            {Number(add).toLocaleString("vi-VN")} đ
+            {formatMoney(add)}
           </span>
         </Col>
         <Col className="pr-1" md="2">
           <div>Tổng tiền rút ra:</div>
           <span style={{ color: "red", fontWeight: "bold" }}>
-            {Number(expense).toLocaleString("vi-VN")} đ
+            {formatMoney(expense)}
           </span>
         </Col>
         <Col className="pr-1" md="2">
           <div>Tổng tiền giao dịch:</div>
           <span style={{ color: "blue", fontWeight: "bold" }}>
-            {Number(numericTotal).toLocaleString("vi-VN")} đ
+            {formatMoney(numericTotal)}
           </span>
         </Col>
         <Col className="pr-1" md="2">
@@ -307,15 +200,9 @@ const IncomeView = () => {
           <div className="col-sm-12">
             <table className="table">
               <FilteredList
-                data={data}
-                input={searchTxt}
-                ignored={ignoreTxt}
+                rows={visibleData}
                 bankTemp={bankTemp}
-                updateExpense={updateExpense}
-                updateAdd={updateAdd}
-                type={transacType}
                 updateTransaction={updateTransaction}
-                updateNumericTotal={setNumericTotal}
               />
             </table>
           </div>
